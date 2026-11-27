@@ -2,7 +2,16 @@
 
 from .api import API, State
 from .auth import LoginRequest, Token, exchange_code, login_request
-from .brands import BRANDS, JEEP_EU, Brand
+from .brands import (
+    BRANDS,
+    CITROEN_EU,
+    JEEP_EU,
+    LANCIA_EU,
+    OPEL_EU,
+    PEUGEOT_EU,
+    VAUXHALL_EU,
+    Brand,
+)
 from .client import Client
 from .exceptions import (
     APIError,
@@ -18,13 +27,18 @@ from .login import password_login
 from .models import Location, Vehicle
 from .remote import COMMANDS, RemoteAction, RemoteCommand
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "API",
     "BRANDS",
+    "CITROEN_EU",
     "COMMANDS",
     "JEEP_EU",
+    "LANCIA_EU",
+    "OPEL_EU",
+    "PEUGEOT_EU",
+    "VAUXHALL_EU",
     "APIError",
     "AuthenticationError",
     "Brand",

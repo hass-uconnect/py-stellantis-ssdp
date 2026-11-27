@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.3.0 (unreleased)
+
+- New brands: `PEUGEOT_EU`, `CITROEN_EU`, `OPEL_EU`, `VAUXHALL_EU` and `LANCIA_EU`
+  (MyPeugeot 2.0, MyCitroën 2.0, MyOpel 2.0, MyVauxhall 2.0, MyLancia). They share
+  the login client and the credentials with Jeep 2.0. Untested with real accounts.
+
+## 0.2.0
 
 - Log in with the email and password, without a browser: `password_login()`,
   `Client.from_credentials()`. The sequence was worked out and tested by

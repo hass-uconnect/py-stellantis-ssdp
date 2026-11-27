@@ -22,6 +22,38 @@ The client IDs and secrets are plain text in
 `ssdpClientId`/`ssdpClientSecret` and `inweboAccessId`. Most of the other values in
 that file are left over from Opel and point to preprod.
 
+## Brands
+
+All the SPACE ("2.0") apps share the login client
+(`0fb84b09-0201-445c-a2f3-25b03cf02aa5`). AM accepts its redirect URI
+`sp4<code>://oauth2redirect/` for the brand codes je, ap, ac, ds, op, vx, la, ft, ar,
+ma, rm and dg, and answers HTTP 400 for others. Every
+`<brand>.identity.stellantis.com` login page exists. The token endpoint authenticates
+that client with the CVS secret, so the secret is shared too. The app's
+`SdkConfigDataSourceImp` takes the CVS, SSDP and inWebo credentials from built-in
+values (encrypted with XTN SEAP) common to all the apps, unless the build is
+`XP_MIGRATION` and the parameters file has them (the Jeep app's file does).
+
+The library has the brands with a published SPACE app:
+
+| Brand | Code | Login page | App |
+| --- | --- | --- | --- |
+| `JEEP_EU` | JE | jeep.identity.stellantis.com | `com.stellantis.mobile.app.space.jeep.emea` |
+| `PEUGEOT_EU` | AP | peugeot.identity.stellantis.com | `com.stellantis.mobile.app.space.peugeot` |
+| `CITROEN_EU` | AC | citroen.identity.stellantis.com | `com.stellantis.mobile.app.space.citroen` |
+| `OPEL_EU` | OP | opel.identity.stellantis.com | `com.stellantis.mobile.app.space.opel` |
+| `VAUXHALL_EU` | VX | vauxhall.identity.stellantis.com | `com.stellantis.mobile.app.space.vauxhall` |
+| `LANCIA_EU` | LA | lancia.identity.stellantis.com | `com.stellantis.mobile.app.space.lancia` |
+
+`applicationName` is `myJeep` in the Jeep app. The value for the other brands is a
+guess (`my<Brand>`); the login page only uses it for display. A login with a made-up
+account reached `accounts.login` for every brand. Only Jeep has been used with a real
+account.
+
+It is not known whether `/accounts/vehicles` lists all the vehicles of the account
+(the login is one Stellantis account across the brands) or only those of the brand
+used to log in.
+
 ## Login
 
 There is no password grant: the app runs an OAuth2 authorization code + PKCE flow
@@ -273,8 +305,8 @@ The library does what the app does.
 - The refresh-token lifetimes of the CVS and RCZ tokens.
 - Whether Gigya ever asks for a captcha or a second factor during the email and
   password login (not seen so far).
-- Whether other SPACE brands (Peugeot, Opel, …) use the same SSDP endpoints for
-  STLA platform cars. Their `idpcvs.<brand>` hosts are in the app.
+- Whether the other brands work with real accounts (same login client and
+  credentials, untested), and whether `/accounts/vehicles` is filtered by brand.
 - The exact format of the charge settings and schedule values.
 - How the untested remote commands (engine, charging, schedules, navigation…)
   behave on a real car.

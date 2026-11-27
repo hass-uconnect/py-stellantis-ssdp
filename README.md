@@ -1,8 +1,22 @@
 # py-stellantis-ssdp
 
 Async Python client for the Stellantis **SSDP** connected-car cloud. This is the
-backend of the "Jeep® 2.0" app, used by STLA-platform cars such as the Jeep Compass
-MY2026.
+backend of the Stellantis "2.0" apps (Jeep® 2.0, MyPeugeot 2.0, …), used by
+STLA-platform cars such as the Jeep Compass MY2026.
+
+| Brand | App | Tested on a car |
+| --- | --- | --- |
+| `JEEP_EU` | Jeep® 2.0 | yes (Compass PHEV MY2026) |
+| `PEUGEOT_EU` | MyPeugeot 2.0 | no |
+| `CITROEN_EU` | MyCitroën 2.0 | no |
+| `OPEL_EU` | MyOpel 2.0 | no |
+| `VAUXHALL_EU` | MyVauxhall 2.0 | no |
+| `LANCIA_EU` | MyLancia | no |
+
+All the 2.0 apps share the login client and the API credentials; the brands
+differ in the brand code and the login page. The login chain was checked for
+every brand up to the password check, but only Jeep has been used with a real
+account. Cars that are not in the brand's 2.0 app use other backends.
 
 Older Jeeps (and Fiat, Alfa Romeo, Ram, …) use the Uconnect cloud. For those, see
 [py-uconnect](https://github.com/hass-uconnect/py-uconnect).

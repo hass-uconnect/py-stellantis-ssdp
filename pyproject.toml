@@ -9,7 +9,7 @@ description = "Async Python client for the Stellantis SSDP connected-car cloud A
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "Olga Novgorodova", email = "olga@novg.net" }]
+authors = [{ name = "Igor Novgorodov", email = "igor@novg.net" }]
 requires-python = ">=3.11"
 dependencies = ["aiohttp>=3.9", "cryptography>=41"]
 keywords = [

@@ -7,12 +7,7 @@ MY2026.
 Older Jeeps (and Fiat, Alfa Romeo, Ram, …) use the Uconnect cloud. For those, see
 [py-uconnect](https://github.com/hass-uconnect/py-uconnect).
 
-> **Status: alpha, not yet run against a real account.** The requests follow the
-> official app. The reporter of
-> [hass-uconnect#150](https://github.com/hass-uconnect/hass-uconnect/issues/150)
-> tested login, telemetry, trips and preconditioning on/off on a Jeep Compass with
-> their own scripts. All the other remote commands are untested. See
-> [docs/API.md](docs/API.md).
+See [docs/API.md](docs/API.md).
 
 ## Install
 

@@ -39,6 +39,7 @@ from .exceptions import (
     RemoteAuthenticationError,
 )
 from .inwebo import SoftToken, SoftTokenState
+from .login import password_login
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,11 +119,17 @@ class API:
         session: aiohttp.ClientSession | None = None,
         timeout: float = 30,
         on_state_change: Callable[[State], None] | None = None,
+        email: str | None = None,
+        password: str | None = None,
     ):
         self.brand = brand
         self.state = state
         self.pin = pin
         self.locale = locale or brand.locale
+        # Account credentials, to log in again when the refresh token stops
+        # working
+        self.email = email
+        self.password = password
 
         self._session = session
         self._owns_session = session is None
@@ -180,9 +187,25 @@ class API:
             await self._refresh_token()
 
     async def _refresh_token(self) -> None:
-        self.state.token = await auth.refresh(
-            self._http(), self.brand, self.state.token, self._timeout
-        )
+        try:
+            token = await auth.refresh(
+                self._http(), self.brand, self.state.token, self._timeout
+            )
+        except AuthenticationError as err:
+            if not self.email or not self.password:
+                raise
+
+            _LOGGER.info("Logging in again: %s", err)
+            # A temporary session: the login manages its own cookies
+            token = await password_login(
+                self.brand,
+                self.email,
+                self.password,
+                timeout=self._timeout,
+                locale=self.locale,
+            )
+
+        self.state.token = token
         self._changed()
 
     async def _ensure_token(self, expired: Token | None = None) -> Token:

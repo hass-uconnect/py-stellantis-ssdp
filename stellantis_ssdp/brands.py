@@ -16,6 +16,8 @@ from dataclasses import dataclass
 IDP_URL = "https://idpcvs.stellantis.com"
 REALM = "clientsB2CStellantis"
 CLP_API_KEY = "4_RW75yLP747IEThatXNdPhg"
+# Gigya global site behind the Central Login Page
+CLP_GIGYA_URL = "https://loginglobal.stellantis.com"
 
 # Gateway of the SSDP vehicle API (IBM API Connect)
 SSDP_URL_EU = (
@@ -46,8 +48,11 @@ class Brand:
     # with the CVS secret.
     oauth_client_id: str
     oauth_redirect_uri: str
-    # Gigya site of the login page
+    # Gigya site of the login page, its URL and the brand's login page (used as
+    # the origin of the Gigya requests)
     login_api_key: str
+    login_url: str
+    login_page_url: str
     # CVS client, used for the ex-PSA API
     cvs_client_id: str
     cvs_client_secret: str
@@ -74,6 +79,8 @@ JEEP_EU = Brand(
     oauth_client_id="0fb84b09-0201-445c-a2f3-25b03cf02aa5",
     oauth_redirect_uri="sp4je://oauth2redirect/",
     login_api_key=CLP_API_KEY,
+    login_url=CLP_GIGYA_URL,
+    login_page_url="https://jeep.identity.stellantis.com/",
     cvs_client_id="ab36a484da426b123aaa0dafb1a25a6a",
     cvs_client_secret="92e511c89b4aa1e33ff22f9c5f1e676c",
     ssdp_url=SSDP_URL_EU,

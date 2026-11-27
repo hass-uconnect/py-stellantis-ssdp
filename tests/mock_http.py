@@ -14,6 +14,7 @@ from http.cookies import SimpleCookie
 from types import TracebackType
 from typing import Any
 
+from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
 
@@ -24,6 +25,7 @@ class Call:
     headers: dict[str, str]
     body: bytes | None
     cookies: dict[str, str] | None
+    allow_redirects: bool = True
 
     @property
     def json(self) -> Any:
@@ -41,6 +43,8 @@ class Route:
     status: int = 200
     body: str = ""
     cookies: dict[str, str] = field(default_factory=dict)
+    # Response headers, may repeat (e.g. Set-Cookie)
+    headers: list[tuple[str, str]] = field(default_factory=list)
     exception: BaseException | None = None
     repeat: bool = False
     used: bool = False
@@ -63,6 +67,7 @@ class FakeResponse:
         self.cookies: SimpleCookie = SimpleCookie()
         for k, v in route.cookies.items():
             self.cookies[k] = v
+        self.headers = CIMultiDictProxy(CIMultiDict(route.headers))
 
     async def text(self) -> str:
         return self._body
@@ -115,6 +120,7 @@ class MockSession:
         payload: Any = None,
         body: str | None = None,
         cookies: dict[str, str] | None = None,
+        headers: list[tuple[str, str]] | None = None,
         exception: BaseException | None = None,
         repeat: bool = False,
     ) -> None:
@@ -128,6 +134,7 @@ class MockSession:
                 status=status,
                 body=body,
                 cookies=cookies or {},
+                headers=headers or [],
                 exception=exception,
                 repeat=repeat,
             )
@@ -162,6 +169,7 @@ class MockSession:
         json: Any = None,
         cookies: dict[str, str] | None = None,
         timeout: Any = None,
+        allow_redirects: bool = True,
     ) -> _RequestContext:
         u = URL(url) if isinstance(url, str) else url
         if params:
@@ -179,6 +187,7 @@ class MockSession:
                 headers=dict(headers or {}),
                 body=body,
                 cookies=dict(cookies) if cookies is not None else None,
+                allow_redirects=allow_redirects,
             ),
         )
 

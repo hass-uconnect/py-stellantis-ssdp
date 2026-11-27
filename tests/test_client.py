@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from stellantis_ssdp import Client, State, remote
@@ -10,7 +12,7 @@ from stellantis_ssdp.exceptions import (
     SSDPConnectionError,
 )
 
-from .conftest import CHANNEL, VIN, load_fixture, make_token, ssdp_url
+from .conftest import BRAND, CHANNEL, VIN, load_fixture, make_token, ssdp_url
 from .mock_http import MockSession
 
 TELEMETRY = ssdp_url(f"/accounts/vehicles/{VIN}/telemetries/latest")
@@ -141,3 +143,27 @@ async def test_command_other_errors_raise(client: Client, http: MockSession) -> 
 
     with pytest.raises(APIError):
         await client.command(VIN, remote.horn())
+
+
+async def test_from_credentials(
+    http: MockSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def password_login(brand: Any, email: str, password: str, **kw: Any) -> Any:
+        assert (email, password) == ("me@example.com", "secret")
+        return make_token("LOGGED-IN")
+
+    monkeypatch.setattr("stellantis_ssdp.client.password_login", password_login)
+    saved: list[State] = []
+
+    async with await Client.from_credentials(
+        BRAND,
+        "me@example.com",
+        "secret",
+        session=http,  # type: ignore[arg-type]
+        on_state_change=saved.append,
+    ) as client:
+        assert client.state.token.access_token == "LOGGED-IN"
+        assert client.api.email == "me@example.com"
+        assert client.api.password == "secret"
+
+    assert saved == [client.state]

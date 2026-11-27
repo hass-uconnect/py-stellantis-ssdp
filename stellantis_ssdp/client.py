@@ -15,6 +15,7 @@ from ._http import JSON
 from .api import API, State
 from .brands import Brand
 from .exceptions import APIError, CommandError, CommandTimeoutError
+from .login import password_login
 from .models import Vehicle, apply_list_item, apply_telemetry
 from .remote import RemoteAction, RemoteCommand, remote_result
 
@@ -45,6 +46,8 @@ class Client:
         session: aiohttp.ClientSession | None = None,
         timeout: float = 30,
         on_state_change: Callable[[State], None] | None = None,
+        email: str | None = None,
+        password: str | None = None,
     ):
         self.api = API(
             brand,
@@ -54,9 +57,51 @@ class Client:
             session=session,
             timeout=timeout,
             on_state_change=on_state_change,
+            email=email,
+            password=password,
         )
         self.vehicles: dict[str, Vehicle] = {}
         self._channels: dict[str, str] = {}
+
+    @classmethod
+    async def from_credentials(
+        cls,
+        brand: Brand,
+        email: str,
+        password: str,
+        *,
+        pin: str | None = None,
+        locale: str | None = None,
+        session: aiohttp.ClientSession | None = None,
+        timeout: float = 30,
+        on_state_change: Callable[[State], None] | None = None,
+    ) -> Self:
+        """Logs in with the email and password and returns a client that logs
+        in again by itself when needed. ``on_state_change`` is called with the
+        new state right away."""
+
+        token = await password_login(
+            brand,
+            email,
+            password,
+            timeout=aiohttp.ClientTimeout(total=timeout),
+            locale=locale,
+        )
+        state = State(token=token)
+        if on_state_change is not None:
+            on_state_change(state)
+
+        return cls(
+            brand,
+            state,
+            pin=pin,
+            locale=locale,
+            session=session,
+            timeout=timeout,
+            on_state_change=on_state_change,
+            email=email,
+            password=password,
+        )
 
     async def __aenter__(self) -> Self:
         return self

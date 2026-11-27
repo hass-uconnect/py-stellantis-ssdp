@@ -24,8 +24,10 @@ that file are left over from Opel and point to preprod.
 
 ## Login
 
-There is no password grant: the app uses OAuth2 authorization code + PKCE in a
-browser.
+There is no password grant: the app runs an OAuth2 authorization code + PKCE flow
+in a browser. A client can either replay what the browser does with the email and
+password (`stellantis_ssdp.password_login`, below) or let the user log in with a
+real browser and paste the final redirect URL (`login_request` + `exchange_code`).
 
 ```
 GET https://idpcvs.stellantis.com/am/oauth2/authorize
@@ -37,37 +39,61 @@ GET https://idpcvs.stellantis.com/am/oauth2/authorize
     &applicationName=myJeep&state=…&prompt=login
 ```
 
-The browser ends on `sp4je://oauth2redirect/?code=…&state=…`. The code is exchanged
-at `POST /am/oauth2/access_token`, using HTTP Basic `clpClientId:cvsSecret` and form
+The flow ends on `sp4je://oauth2redirect/?code=…&state=…`. The code is exchanged at
+`POST /am/oauth2/access_token`, using HTTP Basic `clpClientId:cvsSecret` and form
 `grant_type=authorization_code, code, code_verifier, redirect_uri`. The response has
 `access_token` (3599 s), `refresh_token` and `id_token`. The refresh uses
 `grant_type=refresh_token`. The lifetime of the refresh token is unknown.
 
-AM rejects unknown client IDs and redirect URIs with HTTP 400 straight away. With
-the values above it redirects to its login UI, which confirms both values are valid.
+AM rejects unknown client IDs and redirect URIs with HTTP 400 straight away.
 
-### What happens behind the login page
+### Login with email and password
 
-This is the chain as observed without credentials. A headless login (email and
-password, no browser) would have to replay it, which has not been tried.
+The reporter of hass-uconnect#150 (lonkhuijzen) worked out this sequence and tested
+it end to end. The library follows every redirect itself and only to Stellantis
+hosts. It keeps the cookies per login, parsing each `Set-Cookie` header on its own,
+because AM sets the same cookie name more than once and aiohttp 3.11 kept only one.
 
-1. AM (`/am/json/authenticate?realm=/clientsB2CStellantis`) runs the auth tree
-   "OAuth2". It returns a `RedirectCallback` (`trackingCookie: true`) to
-   `https://identity.stellantis.com/oidc/op/v1.0/4_RW75…/authorize?client_id=PkT05MF6p2I_eeAnQJzOvF46&redirect_uri=https://idpcvs.stellantis.com/am/oauth2c/OAuthProxy.jsp&state=…`.
-2. `identity.stellantis.com` is the **Central Login Page**, a single-page app
-   (`/html-configs.js`, `/authorize-script.js`). It forwards to the Gigya OIDC
-   provider of the **global site** `loginglobal.stellantis.com` (parent API key
-   `4_RW75yLP747IEThatXNdPhg`), which redirects to
-   `https://identity.stellantis.com/proxy-page?context=…&mode=forceLogin&gig_skipConsent=true`.
-   The CLP brand map covers every Stellantis brand (je, ft, ar, la, ab, ma, rm, dg,
-   ap, ac, ds, op, vx).
-3. After a Gigya login (`accounts.login` on `loginglobal.stellantis.com`), Gigya's
-   `…/authorize/continue?context=…&login_token=…` redirects to AM's
-   `OAuthProxy.jsp`. AM finishes its OAuth2 module with the tracking cookie and
-   redirects to the original authorize URL, which returns the code.
+1. `GET /am/oauth2/authorize?…` (above) redirects to
+   `/am/UI/Login?realm=…&goto=<authorize URL>` and then to the XUI. Keep `goto`.
+2. `POST /am/json/authenticate?realm=/clientsB2CStellantis&goto=…` with body `{}` and
+   headers `Accept-API-Version: resource=2.0, protocol=1.0`,
+   `X-Requested-With: XMLHttpRequest`. The auth tree "OAuth2" returns an `authId`
+   and a `RedirectCallback` to the **Central Login Page**:
+   `https://identity.stellantis.com/oidc/op/v1.0/4_RW75…/authorize?client_id=PkT05MF6p2I_eeAnQJzOvF46&redirect_uri=https://idpcvs.stellantis.com/am/oauth2c/OAuthProxy.jsp&…`.
+3. `GET` that page. It is a single-page app (`/html-configs.js`,
+   `/authorize-script.js`) that only forwards to Gigya.
+4. `GET https://loginglobal.stellantis.com/oidc/op/v1.0/4_RW75…/authorize` with
+   `prompt=login` and the `client_id`, `scope`, `redirect_uri`, `response_type`
+   and `state` of the CLP URL. It redirects to
+   `https://identity.stellantis.com/proxy-page?context=…&client_id=…&mode=forceLogin`.
+   `loginglobal.stellantis.com` is the Gigya **global site** (parent API key
+   `4_RW75yLP747IEThatXNdPhg`). The CLP brand map covers every Stellantis brand
+   (je, ft, ar, la, ab, ma, rm, dg, ap, ac, ds, op, vx).
+5. `GET …/contextData?oidc_context&client_id&sdk=js_&sdkBuild=0&mode=login` must
+   return `errorCode 0`. Its `mappedApiKey`, if any, replaces the API key from here
+   on.
+6. `GET https://loginglobal.stellantis.com/socialize.getIDs?APIKey&includeTicket=true&pageURL=https://jeep.identity.stellantis.com/&sdk=js_latest&format=json`,
+   with `Origin` and `Referer` set to the brand's login page. It returns `gmid`,
+   `ucid` and `gmidTicket`. No account is needed for this call.
+7. `POST …/accounts.login` with form fields
+   `APIKey, loginID, password, targetEnv=jssdk, gmid, ucid, format=json` (same
+   `Origin`/`Referer`). It returns `sessionInfo.login_token`. Wrong credentials give
+   `errorCode 403042`.
+8. `GET …/oidc/op/v1.0/4_RW75…/authorize/continue?context&login_token&client_id&gmidTicket`
+   returns a 302 to AM's `/am/oauth2c/OAuthProxy.jsp?code=…&state=…`.
+9. Following that: `OAuthProxy.jsp` 302 → `/am` 302 → `/am/?<callback parameters>`
+   200 (the XUI). Request `/am/UI/Login?<the same parameters>` too, which redirects
+   to `/am/XUI/` 200.
+10. `POST /am/json/authenticate?<callback parameters>` with body `{"authId": …}`
+    resumes the auth tree and returns `tokenId`.
+11. `GET /am/json/serverinfo/*` returns `cookieName` (`CVSCookie`; no session
+    needed). Set it to the `tokenId` for the AM host.
+12. `GET` the `goto` URL from step 1. AM now redirects to
+    `sp4je://oauth2redirect/?code=…&state=…`.
 
-Steps 1–2 work without credentials. Steps 3+ need an account. Gigya's risk-based
-authentication or captcha could block a headless client.
+Steps 1–7 were checked live with a made-up account: `accounts.login` answers
+`403042`. The whole sequence was tested by the reporter with a real account.
 
 ## SSDP gateway
 
@@ -173,7 +199,8 @@ access token>` and `x-introspect-realm`.
 | charge schedule | `scheduling` | `{"charging": {"charge": {"programs": [{slot, enabled, start, end, chargeType, occurrence, …}]}}}` |
 | send to navigation | `navigation` | `{"navigation": {"positions": [{"geometry": {"coordinates": [lon, lat], "type": "Point"}}]}}` |
 
-Only preconditioning on/off has been tested on a car, by the issue reporter.
+Tested on a car by the issue reporter: horn (with this library), preconditioning
+on/off, lock, unlock and lights (with their own scripts). The others are untested.
 
 ### Result
 
@@ -244,8 +271,10 @@ The library does what the app does.
 ## Open questions
 
 - The refresh-token lifetimes of the CVS and RCZ tokens.
-- Whether a headless login through the Central Login Page is possible (see above).
+- Whether Gigya ever asks for a captcha or a second factor during the email and
+  password login (not seen so far).
 - Whether other SPACE brands (Peugeot, Opel, …) use the same SSDP endpoints for
   STLA platform cars. Their `idpcvs.<brand>` hosts are in the app.
 - The exact format of the charge settings and schedule values.
-- How each remote command other than preconditioning behaves on a real car.
+- How the untested remote commands (engine, charging, schedules, navigation…)
+  behave on a real car.

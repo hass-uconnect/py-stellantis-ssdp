@@ -18,8 +18,8 @@ pip install py-stellantis-ssdp
 ## Command line
 
 ```sh
-# 1. Log in. Open the printed URL, log in, then paste the final
-#    sp4je://oauth2redirect/?code=... URL from the browser's developer tools.
+# 1. Log in with the account email and password (prompted for, or SSDP_EMAIL
+#    and SSDP_PASSWORD). "login --browser" logs in with a browser instead.
 stellantis-ssdp login
 
 stellantis-ssdp vehicles
@@ -33,25 +33,30 @@ stellantis-ssdp --pin 1234 command VIN preconditioning_on
 ```
 
 Tokens and the soft-token state are saved in `ssdp-state.json` (`--state`), with
-permissions 0600. **Keep this file private**: it gives access to the car.
+permissions 0600. **Keep this file private**: it gives access to the car. The email
+and password are never saved. If they are set (`--email`/`--password` or the
+environment variables), the tool logs in again by itself when the saved login
+expires.
 
 ## Library
 
 ```python
-import aiohttp
-from stellantis_ssdp import JEEP_EU, Client, State, exchange_code, login_request
+from stellantis_ssdp import JEEP_EU, Client, State, password_login
 from stellantis_ssdp.remote import preconditioning
 
-# Login (once): show request.url to the user, get the redirect URL back
-request = login_request(JEEP_EU)
-async with aiohttp.ClientSession() as session:
-    token = await exchange_code(
-        session, JEEP_EU, redirect_url, request, aiohttp.ClientTimeout(total=30)
-    )
-state = State(token=token)
+# Login (once)
+state = State(token=await password_login(JEEP_EU, email, password))
 
-# Later: the state changes as tokens are renewed, persist it every time
-async with Client(JEEP_EU, state, pin="1234", on_state_change=save) as client:
+# Later: the state changes as tokens are renewed, persist it every time. With the
+# email and password the client logs in again if the refresh token stops working.
+async with Client(
+    JEEP_EU,
+    state,
+    pin="1234",
+    email=email,
+    password=password,
+    on_state_change=save,
+) as client:
     vehicles = await client.refresh()
     for vin, vehicle in vehicles.items():
         print(vin, vehicle.state_of_charge, vehicle.locked, vehicle.location)
@@ -65,12 +70,17 @@ async with Client(JEEP_EU, state, pin="1234", on_state_change=save) as client:
 
 `State.to_dict()` and `State.from_dict()` serialize everything that needs to be
 kept. If the state is lost, the user has to log in and enroll again.
+`Client.from_credentials()` does the login and creates the client in one step.
+
+To log in with a browser instead, show `login_request(JEEP_EU).url` to the user and
+pass the final `sp4je://oauth2redirect/?code=...` URL to `exchange_code()`.
 
 ## How it works
 
-- **Login**: OAuth2 + PKCE against ForgeRock AM (`idpcvs.stellantis.com`), with the
-  Stellantis Central Login Page. There is no password grant, so the first login
-  needs a browser. After that, the tokens are renewed automatically.
+- **Login**: OAuth2 + PKCE against ForgeRock AM (`idpcvs.stellantis.com`) and the
+  Stellantis Central Login Page (Gigya). The library replays the browser's steps
+  with the email and password, so no browser is needed. After that, the tokens
+  are renewed automatically.
 - **Data**: the SSDP gateway (`apic-token-eu.ssdp.stellantis.com`): vehicle list,
   latest telemetry, trips and charging sessions.
 - **Remote commands**: a second token (RCZ) is needed. It is obtained with a one-time

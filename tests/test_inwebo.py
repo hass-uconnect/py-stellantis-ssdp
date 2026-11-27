@@ -22,6 +22,7 @@ import aiohttp
 import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
 from stellantis_ssdp import inwebo
@@ -323,6 +324,7 @@ class _Response:
     def __init__(self, text: str):
         self.status = 200
         self._text = text
+        self.headers: CIMultiDictProxy[str] = CIMultiDictProxy(CIMultiDict())
 
     async def text(self) -> str:
         return self._text

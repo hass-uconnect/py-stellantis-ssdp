@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import aiohttp
+from multidict import CIMultiDictProxy
 from yarl import URL
 
 from .exceptions import APIError, SSDPConnectionError
@@ -25,6 +26,25 @@ def parse_json(text: str) -> Any:
         return None
 
 
+async def send_full(
+    session: aiohttp.ClientSession,
+    method: str,
+    url: str | URL,
+    timeout: aiohttp.ClientTimeout,
+    **kwargs: Any,
+) -> tuple[int, str, CIMultiDictProxy[str]]:
+    """Sends a request and returns the status, the body text and the headers.
+
+    Connection errors and timeouts are raised as :class:`SSDPConnectionError`.
+    """
+
+    try:
+        async with session.request(method, url, timeout=timeout, **kwargs) as resp:
+            return resp.status, await resp.text(), resp.headers
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise SSDPConnectionError(f"{method} {url}: {err!r}") from err
+
+
 async def send(
     session: aiohttp.ClientSession,
     method: str,
@@ -37,11 +57,8 @@ async def send(
     Connection errors and timeouts are raised as :class:`SSDPConnectionError`.
     """
 
-    try:
-        async with session.request(method, url, timeout=timeout, **kwargs) as resp:
-            return resp.status, await resp.text()
-    except (aiohttp.ClientError, TimeoutError) as err:
-        raise SSDPConnectionError(f"{method} {url}: {err!r}") from err
+    status, text, _ = await send_full(session, method, url, timeout, **kwargs)
+    return status, text
 
 
 def decode_json_response(method: str, url: str, status: int, text: str) -> Any:

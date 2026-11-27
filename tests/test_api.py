@@ -5,7 +5,11 @@ from typing import Any
 import pytest
 
 from stellantis_ssdp import API, State
-from stellantis_ssdp.exceptions import APIError, RemoteAuthenticationError
+from stellantis_ssdp.exceptions import (
+    APIError,
+    AuthenticationError,
+    RemoteAuthenticationError,
+)
 from stellantis_ssdp.inwebo import SoftToken
 
 from .conftest import (
@@ -393,3 +397,51 @@ def test_state_serialization(state: State) -> None:
 
     with pytest.raises(ValueError):
         State.from_dict({})
+
+
+# --- Login again --------------------------------------------------------------
+
+
+async def test_rejected_refresh_logs_in_again(
+    http: MockSession,
+    state: State,
+    saved: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state.token = make_token(expires_in=0)
+    state.soft_token = enrolled_soft_token()
+    logins: list[tuple[str, str]] = []
+
+    async def password_login(brand: Any, email: str, password: str, **kw: Any) -> Any:
+        logins.append((email, password))
+        return make_token("RELOGGED")
+
+    monkeypatch.setattr("stellantis_ssdp.api.password_login", password_login)
+    http.post(TOKEN_URL, status=400, payload={"error": "invalid_grant"})
+    http.get(ssdp_url("/accounts/vehicles"), payload={"_embedded": {"vehicles": []}})
+
+    async with API(
+        BRAND,
+        state,
+        session=http,  # type: ignore[arg-type]
+        on_state_change=lambda s: saved.append(s.to_dict()),
+        email="me@example.com",
+        password="secret",
+    ) as api:
+        assert await api.list_vehicles() == []
+
+    assert logins == [("me@example.com", "secret")]
+    assert http.calls[-1].headers["Authorization"] == "Bearer RELOGGED"
+    assert saved[-1]["token"]["access_token"] == "RELOGGED"
+    # The remote-command setup is kept
+    assert state.enrolled
+
+
+async def test_rejected_refresh_without_credentials(
+    api: API, http: MockSession, state: State
+) -> None:
+    state.token = make_token(expires_in=0)
+    http.post(TOKEN_URL, status=400, payload={"error": "invalid_grant"})
+
+    with pytest.raises(AuthenticationError, match="invalid_grant"):
+        await api.list_vehicles()

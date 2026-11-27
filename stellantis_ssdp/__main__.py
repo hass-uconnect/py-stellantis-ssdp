@@ -21,9 +21,11 @@ import aiohttp
 
 from . import __version__, auth
 from .api import State
+from .auth import Token
 from .brands import BRANDS
 from .client import Client
 from .exceptions import SSDPError
+from .login import password_login
 from .remote import COMMANDS
 
 DEFAULT_STATE = "ssdp-state.json"
@@ -33,8 +35,10 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="stellantis-ssdp",
         description="Query and control Stellantis vehicles of the SSDP platform "
-        "(Jeep 2.0 app). Start with 'login'. The PIN can also be passed as the "
-        "SSDP_PIN environment variable.",
+        "(Jeep 2.0 app). Start with 'login'. The email, password and PIN can "
+        "also be passed as SSDP_EMAIL, SSDP_PASSWORD and SSDP_PIN environment "
+        "variables. With the email and password the tool logs in again by "
+        "itself when the saved login expires; they are never saved.",
     )
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument(
@@ -51,12 +55,19 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(os.environ.get("SSDP_STATE", DEFAULT_STATE)),
         help=f"state file (default: {DEFAULT_STATE})",
     )
+    p.add_argument("--email", default=os.environ.get("SSDP_EMAIL"))
+    p.add_argument("--password", default=os.environ.get("SSDP_PASSWORD"))
     p.add_argument("--pin", default=os.environ.get("SSDP_PIN"))
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
     sub = p.add_subparsers(dest="action", required=True)
 
-    sub.add_parser("login", help="log in with a browser")
+    s = sub.add_parser("login", help="log in with the email and password")
+    s.add_argument(
+        "--browser",
+        action="store_true",
+        help="log in with a browser instead (paste the redirect URL)",
+    )
 
     s = sub.add_parser("vehicles", help="show the vehicles and their state")
     s.add_argument("--raw", action="store_true", help="include raw API responses")
@@ -121,7 +132,7 @@ def _load(path: Path) -> State:
         raise SystemExit(f"error: invalid state file {path}: {err}") from None
 
 
-async def _login(args: argparse.Namespace) -> int:
+async def _browser_login(args: argparse.Namespace) -> Token:
     brand = BRANDS[args.brand]
     request = auth.login_request(brand, args.locale)
 
@@ -135,8 +146,21 @@ async def _login(args: argparse.Namespace) -> int:
     redirect = await asyncio.to_thread(input, "Redirect URL: ")
 
     async with aiohttp.ClientSession() as session:
-        token = await auth.exchange_code(
+        return await auth.exchange_code(
             session, brand, redirect, request, aiohttp.ClientTimeout(total=30)
+        )
+
+
+async def _login(args: argparse.Namespace) -> int:
+    if args.browser:
+        token = await _browser_login(args)
+    else:
+        email = args.email or (await asyncio.to_thread(input, "Email: ")).strip()
+        password = args.password or await asyncio.to_thread(
+            getpass.getpass, "Password: "
+        )
+        token = await password_login(
+            BRANDS[args.brand], email, password, locale=args.locale
         )
 
     state = State(token=token)
@@ -167,6 +191,8 @@ async def _run(args: argparse.Namespace) -> int:
         pin=args.pin,
         locale=args.locale,
         on_state_change=lambda s: _save(args.state, s),
+        email=args.email,
+        password=args.password,
     ) as client:
         api = client.api
 

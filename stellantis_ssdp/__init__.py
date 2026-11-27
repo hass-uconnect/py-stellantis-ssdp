@@ -14,10 +14,11 @@ from .exceptions import (
     SSDPError,
 )
 from .inwebo import SoftTokenState
+from .login import password_login
 from .models import Location, Vehicle
 from .remote import COMMANDS, RemoteAction, RemoteCommand
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "API",
@@ -43,4 +44,5 @@ __all__ = [
     "Vehicle",
     "exchange_code",
     "login_request",
+    "password_login",
 ]

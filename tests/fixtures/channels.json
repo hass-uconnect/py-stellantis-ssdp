@@ -1,0 +1,21 @@
+{
+  "_embedded": {
+    "channels": [
+      {
+        "id": "push-channel-1",
+        "status": "Running",
+        "subscribe": {"label": "pims_channel_push", "type": ["Notification"]}
+      },
+      {
+        "id": "old-remote-channel",
+        "status": "Stopped",
+        "subscribe": {"label": "pims_channel_SSDP_VR3TEST0000000001", "type": ["Remote"]}
+      },
+      {
+        "id": "remote-channel-1",
+        "status": "Running",
+        "subscribe": {"label": "pims_channel_SSDP_VR3TEST0000000001", "type": ["Remote", "Monitor"]}
+      }
+    ]
+  }
+}

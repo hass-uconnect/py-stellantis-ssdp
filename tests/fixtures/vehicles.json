@@ -1,0 +1,17 @@
+{
+  "_embedded": {
+    "vehicles": [
+      {
+        "vin": "VR3TEST0000000001",
+        "brandCode": "JE",
+        "familyCode": "COMPASS",
+        "fuelType": "PHEV"
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "https://apic-token-eu.ssdp.stellantis.com/iov-prod/extra/apim-customer/apim-b2c/v1/accounts/vehicles"
+    }
+  }
+}

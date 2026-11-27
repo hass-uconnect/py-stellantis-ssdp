@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "py-stellantis-ssdp"
+dynamic = ["version"]
+description = "Async Python client for the Stellantis SSDP connected-car cloud API (Jeep 2.0 app)"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Olga Novgorodova", email = "olga@novg.net" }]
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.9", "cryptography>=41"]
+keywords = [
+    "jeep",
+    "stellantis",
+    "ssdp",
+    "space",
+    "connected car",
+    "api",
+    "cloud",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["py-stellantis-ssdp[test]", "ruff>=0.6", "mypy>=1.10", "build"]
+
+[project.scripts]
+stellantis-ssdp = "stellantis_ssdp.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/hass-uconnect/py-stellantis-ssdp"
+Issues = "https://github.com/hass-uconnect/py-stellantis-ssdp/issues"
+
+[tool.setuptools]
+packages = ["stellantis_ssdp"]
+
+[tool.setuptools.dynamic]
+version = { attr = "stellantis_ssdp.__version__" }
+
+[tool.setuptools.package-data]
+stellantis_ssdp = ["py.typed"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
+# Timeouts are passed to aiohttp or bound polling loops
+ignore = ["ASYNC109"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["stellantis_ssdp"]

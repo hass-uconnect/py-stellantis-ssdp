@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from stellantis_ssdp.models import Vehicle, apply_list_item, apply_telemetry
+
+from .conftest import VIN, load_fixture
+
+
+def test_list_item() -> None:
+    v = Vehicle(vin=VIN)
+    apply_list_item(v, load_fixture("vehicles.json")["_embedded"]["vehicles"][0])
+
+    assert v.brand == "JE"
+    assert v.family == "COMPASS"
+    assert v.fuel_type == "PHEV"
+
+
+def test_telemetry_phev() -> None:
+    v = Vehicle(vin=VIN)
+    apply_telemetry(v, load_fixture("telemetry_phev.json"))
+
+    assert v.timestamp == datetime(2026, 11, 26, 21, 16, 59, 828000, tzinfo=UTC)
+    assert v.ignition == "Stop"
+    assert v.ignition_on is False
+    assert v.moving is False
+    assert v.speed == 0.0
+    assert v.odometer == 997.2
+    assert v.days_to_service == 343
+    assert v.distance_to_service == 24000
+    assert v.privacy is None
+    assert v.daylight is True
+
+    assert v.fuel_level == 48.0
+    assert v.range_fuel == 432
+    assert v.state_of_charge == 49.0
+    assert v.range_electric == 22
+    assert v.plugged_in is True
+    assert v.charging_status == "InProgress"
+    assert v.charging is True
+    assert v.charging_mode == "No"
+    assert v.battery_health == 99
+    assert v.battery_temperature == 14
+
+    assert v.aux_battery_voltage == 93.0
+    assert v.aux_battery_residual == 13.83
+
+    assert v.lock_states == ["Locked", "RearDoorsLocked"]
+    assert v.locked is True
+    assert v.openings == {
+        "Driver": False,
+        "RearRight": False,
+        "RearLeft": False,
+        "Passenger": False,
+        "HoodDoor": False,
+        "RearWindow": False,
+    }
+    assert v.tyres == {
+        "FrontLeft": "Normal",
+        "FrontRight": "Normal",
+        "RearLeft": "Normal",
+        "RearRight": "Normal",
+    }
+
+    assert v.preconditioning_status == "Disabled"
+    assert v.preconditioning_on is False
+    assert [p["slot"] for p in v.preconditioning_programs] == [1, 2]
+
+    assert v.location is not None
+    assert v.location.latitude == 52.0907
+    assert v.location.longitude == 5.1214
+    assert v.location.fix_status == "3D"
+
+
+def test_telemetry_partial() -> None:
+    v = Vehicle(vin=VIN)
+    apply_telemetry(
+        v,
+        {
+            "vehicle": {
+                "doorsState": {
+                    "lockedState": ["Unlocked"],
+                    "opening": [{"identifier": "Trunk", "state": "Open"}],
+                },
+                "energies": [{"type": "Fuel", "level": "12.5"}],
+                "preconditioning": {"airConditioning": {"status": "Enabled"}},
+                "ignition": {"type": "StartUp"},
+            },
+            "privacy": {"state": "Geolocation"},
+        },
+    )
+
+    assert v.locked is False
+    assert v.openings == {"Trunk": True}
+    assert v.fuel_level == 12.5
+    assert v.state_of_charge is None
+    assert v.charging is None
+    assert v.preconditioning_on is True
+    assert v.ignition_on is True
+    assert v.privacy == "Geolocation"
+    assert v.location is None
+    assert v.timestamp is None
+
+
+def test_telemetry_garbage() -> None:
+    v = Vehicle(vin=VIN)
+    apply_telemetry(v, {"vehicle": "nope", "createdAt": "not a date"})
+
+    assert v.timestamp is None
+    assert v.locked is None
+    assert v.openings == {}
+
+
+def test_serialization() -> None:
+    v = Vehicle(vin=VIN)
+    apply_telemetry(v, load_fixture("telemetry_phev.json"))
+
+    d = v.to_dict()
+    assert "raw_telemetry" not in d
+    assert d["timestamp"] == "2026-11-26T21:16:59.828000+00:00"
+    assert d["location"]["latitude"] == 52.0907
+    assert "raw_telemetry" in v.to_dict(raw=True)
+    assert v.to_json()

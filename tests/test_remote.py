@@ -79,6 +79,21 @@ def test_payloads(cmd: remote.RemoteCommand, action: str, payload: object) -> No
     assert cmd.payload == payload
 
 
+def test_send_destination_name() -> None:
+    cmd = remote.send_destination(52.1, 5.2, "Home")
+
+    assert cmd.payload == {
+        "navigation": {
+            "positions": [
+                {
+                    "geometry": {"coordinates": [5.2, 52.1], "type": "Point"},
+                    "properties": {"name": "Home"},
+                }
+            ]
+        }
+    }
+
+
 def test_programs() -> None:
     programs = [{"slot": 1, "enabled": True, "start": "PT7H15M"}]
 

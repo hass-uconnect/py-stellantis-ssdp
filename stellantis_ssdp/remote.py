@@ -176,23 +176,20 @@ def charging_programs(programs: list[JSON]) -> RemoteCommand:
     )
 
 
-def send_destination(latitude: float, longitude: float) -> RemoteCommand:
-    """Sends a destination to the navigation system"""
+def send_destination(
+    latitude: float, longitude: float, name: str | None = None
+) -> RemoteCommand:
+    """Sends a destination, with an optional name, to the navigation system"""
+
+    position: JSON = {
+        "geometry": {"coordinates": [longitude, latitude], "type": "Point"},
+    }
+    if name:
+        position["properties"] = {"name": name}
 
     return RemoteCommand(
         RemoteAction.NAVIGATION,
-        {
-            "navigation": {
-                "positions": [
-                    {
-                        "geometry": {
-                            "coordinates": [longitude, latitude],
-                            "type": "Point",
-                        }
-                    }
-                ]
-            }
-        },
+        {"navigation": {"positions": [position]}},
     )
 
 

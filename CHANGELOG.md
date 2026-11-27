@@ -1,11 +1,20 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.2
+
+- `API`, `Client` and `Client.from_credentials()` take an optional `login_session`
+  for the email and password logins, e.g. to apply the caller's TLS settings. A
+  temporary session is still used if it is not given.
+
+## 0.3.1
+
+- `remote.send_destination()` takes an optional destination name.
+
+## 0.3.0
 
 - New brands: `PEUGEOT_EU`, `CITROEN_EU`, `OPEL_EU`, `VAUXHALL_EU` and `LANCIA_EU`
   (MyPeugeot 2.0, MyCitroën 2.0, MyOpel 2.0, MyVauxhall 2.0, MyLancia). They share
   the login client and the credentials with Jeep 2.0. Untested with real accounts.
-- `remote.send_destination()` takes an optional destination name.
 
 ## 0.2.0
 

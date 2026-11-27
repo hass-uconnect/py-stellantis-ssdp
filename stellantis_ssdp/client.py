@@ -48,6 +48,7 @@ class Client:
         on_state_change: Callable[[State], None] | None = None,
         email: str | None = None,
         password: str | None = None,
+        login_session: aiohttp.ClientSession | None = None,
     ):
         self.api = API(
             brand,
@@ -59,6 +60,7 @@ class Client:
             on_state_change=on_state_change,
             email=email,
             password=password,
+            login_session=login_session,
         )
         self.vehicles: dict[str, Vehicle] = {}
         self._channels: dict[str, str] = {}
@@ -75,15 +77,18 @@ class Client:
         session: aiohttp.ClientSession | None = None,
         timeout: float = 30,
         on_state_change: Callable[[State], None] | None = None,
+        login_session: aiohttp.ClientSession | None = None,
     ) -> Self:
         """Logs in with the email and password and returns a client that logs
         in again by itself when needed. ``on_state_change`` is called with the
-        new state right away."""
+        new state right away. ``login_session`` is the session of the logins
+        (see :func:`password_login`)."""
 
         token = await password_login(
             brand,
             email,
             password,
+            session=login_session,
             timeout=aiohttp.ClientTimeout(total=timeout),
             locale=locale,
         )
@@ -101,6 +106,7 @@ class Client:
             on_state_change=on_state_change,
             email=email,
             password=password,
+            login_session=login_session,
         )
 
     async def __aenter__(self) -> Self:

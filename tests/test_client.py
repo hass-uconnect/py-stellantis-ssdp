@@ -167,3 +167,27 @@ async def test_from_credentials(
         assert client.api.password == "secret"
 
     assert saved == [client.state]
+
+
+async def test_from_credentials_login_session(
+    http: MockSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sessions: list[Any] = []
+
+    async def password_login(brand: Any, email: str, password: str, **kw: Any) -> Any:
+        sessions.append(kw.get("session"))
+        return make_token("LOGGED-IN")
+
+    monkeypatch.setattr("stellantis_ssdp.client.password_login", password_login)
+    login_session = object()
+
+    async with await Client.from_credentials(
+        BRAND,
+        "me@example.com",
+        "secret",
+        session=http,  # type: ignore[arg-type]
+        login_session=login_session,  # type: ignore[arg-type]
+    ) as client:
+        assert client.api._login_session is login_session
+
+    assert sessions == [login_session]

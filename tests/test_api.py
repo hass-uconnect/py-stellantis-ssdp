@@ -445,3 +445,31 @@ async def test_rejected_refresh_without_credentials(
 
     with pytest.raises(AuthenticationError, match="invalid_grant"):
         await api.list_vehicles()
+
+
+async def test_login_again_uses_login_session(
+    http: MockSession, state: State, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state.token = make_token(expires_in=0)
+    login_session = object()
+    sessions: list[Any] = []
+
+    async def password_login(brand: Any, email: str, password: str, **kw: Any) -> Any:
+        sessions.append(kw.get("session"))
+        return make_token("RELOGGED")
+
+    monkeypatch.setattr("stellantis_ssdp.api.password_login", password_login)
+    http.post(TOKEN_URL, status=400, payload={"error": "invalid_grant"})
+    http.get(ssdp_url("/accounts/vehicles"), payload={"_embedded": {"vehicles": []}})
+
+    async with API(
+        BRAND,
+        state,
+        session=http,  # type: ignore[arg-type]
+        email="me@example.com",
+        password="secret",
+        login_session=login_session,  # type: ignore[arg-type]
+    ) as api:
+        await api.list_vehicles()
+
+    assert sessions == [login_session]

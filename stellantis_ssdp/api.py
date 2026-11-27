@@ -121,6 +121,7 @@ class API:
         on_state_change: Callable[[State], None] | None = None,
         email: str | None = None,
         password: str | None = None,
+        login_session: aiohttp.ClientSession | None = None,
     ):
         self.brand = brand
         self.state = state
@@ -130,6 +131,9 @@ class API:
         # working
         self.email = email
         self.password = password
+        # Session of that login, without a cookie jar (see password_login).
+        # A temporary one is used if not given.
+        self._login_session = login_session
 
         self._session = session
         self._owns_session = session is None
@@ -196,11 +200,11 @@ class API:
                 raise
 
             _LOGGER.info("Logging in again: %s", err)
-            # A temporary session: the login manages its own cookies
             token = await password_login(
                 self.brand,
                 self.email,
                 self.password,
+                session=self._login_session,
                 timeout=self._timeout,
                 locale=self.locale,
             )

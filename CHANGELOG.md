@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3
+
+- More telemetry in `Vehicle`: `acceleration`, `powertrain_status`,
+  `wiping_blades`, `battery_resistance`, `battery_residual_energy`,
+  `charging_speed`, `charging_settings_mode`, `charging_settings_speed`,
+  `charging_schedule_enabled`, `charging_schedule_start`, and
+  `Location.acquisition_type`. Reported missing by lonkhuijzen in
+  hass-uconnect#150.
+
 ## 0.3.2
 
 - `API`, `Client` and `Client.from_credentials()` take an optional `login_session`

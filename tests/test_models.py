@@ -25,6 +25,9 @@ def test_telemetry_phev() -> None:
     assert v.ignition_on is False
     assert v.moving is False
     assert v.speed == 0.0
+    assert v.acceleration == 0.0
+    assert v.powertrain_status == "NotRunning"
+    assert v.wiping_blades is False
     assert v.odometer == 997.2
     assert v.days_to_service == 343
     assert v.distance_to_service == 24000
@@ -39,8 +42,15 @@ def test_telemetry_phev() -> None:
     assert v.charging_status == "InProgress"
     assert v.charging is True
     assert v.charging_mode == "No"
+    assert v.charging_settings_mode == "No"
+    assert v.charging_speed is None
+    assert v.charging_settings_speed is None
+    assert v.charging_schedule_enabled is None
+    assert v.charging_schedule_start is None
     assert v.battery_health == 99
+    assert v.battery_resistance == 100
     assert v.battery_temperature == 14
+    assert v.battery_residual_energy == 9500
 
     assert v.aux_battery_voltage == 93.0
     assert v.aux_battery_residual == 13.83
@@ -70,6 +80,52 @@ def test_telemetry_phev() -> None:
     assert v.location.latitude == 52.0907
     assert v.location.longitude == 5.1214
     assert v.location.fix_status == "3D"
+    assert v.location.acquisition_type == "Acquire"
+
+
+def test_telemetry_charging() -> None:
+    v = Vehicle(vin=VIN)
+    apply_telemetry(
+        v,
+        {
+            "vehicle": {
+                "energies": [
+                    {
+                        "type": "Electric",
+                        "level": 80,
+                        "extension": {
+                            "electric": {
+                                "charging": {
+                                    "plugged": True,
+                                    "status": "InProgress",
+                                    "chargingSpeed": 25,
+                                    "settings": {
+                                        "chargingMode": "Slow",
+                                        "chargingSpeed": "30",
+                                        "chargeLimit": "Level4",
+                                    },
+                                    "schedule": {
+                                        "unitary": {
+                                            "enabled": True,
+                                            "start": "PT22H30M",
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
+                ]
+            }
+        },
+    )
+
+    assert v.charging_speed == 25
+    assert v.charging_mode == "Slow"
+    assert v.charging_settings_mode == "Slow"
+    assert v.charging_settings_speed == 30
+    assert v.charge_limit == "Level4"
+    assert v.charging_schedule_enabled is True
+    assert v.charging_schedule_start == "PT22H30M"
 
 
 def test_telemetry_partial() -> None:
@@ -100,6 +156,13 @@ def test_telemetry_partial() -> None:
     assert v.privacy == "Geolocation"
     assert v.location is None
     assert v.timestamp is None
+    assert v.acceleration is None
+    assert v.powertrain_status is None
+    assert v.wiping_blades is None
+    assert v.battery_residual_energy is None
+    assert v.battery_resistance is None
+    assert v.charging_speed is None
+    assert v.charging_schedule_enabled is None
 
 
 def test_telemetry_garbage() -> None:

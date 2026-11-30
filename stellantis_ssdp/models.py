@@ -130,6 +130,8 @@ class Location(_Serializable):
     altitude: float | None = None
     # GPS fix (e.g. ``3D``)
     fix_status: str | None = None
+    # How the position was obtained (e.g. ``Acquire``)
+    acquisition_type: str | None = None
 
     def __repr__(self) -> str:
         return f"lat: {self.latitude}, lon: {self.longitude}"
@@ -151,6 +153,10 @@ class Vehicle(_Serializable):
     ignition_on: bool | None = None
     moving: bool | None = None
     speed: float | None = None
+    acceleration: float | None = None
+    # Powertrain status (e.g. ``Running``, ``NotRunning``)
+    powertrain_status: str | None = None
+    wiping_blades: bool | None = None
     odometer: float | None = None
     days_to_service: int | None = None
     distance_to_service: float | None = None
@@ -172,8 +178,20 @@ class Vehicle(_Serializable):
     charging_remaining_time: str | None = None
     charge_limit: str | None = None
     charge_preference_rate: str | None = None
+    # Range gained per hour of charging, in km/h
+    charging_speed: int | None = None
+    charging_settings_mode: str | None = None
+    charging_settings_speed: int | None = None
+    # Scheduled (deferred) charging, the start as an ISO 8601 duration from
+    # midnight (e.g. ``PT22H30M``)
+    charging_schedule_enabled: bool | None = None
+    charging_schedule_start: str | None = None
     battery_health: int | None = None
+    # Battery health from its internal resistance, in percent
+    battery_resistance: int | None = None
     battery_temperature: float | None = None
+    # Energy left in the battery, in Wh
+    battery_residual_energy: float | None = None
 
     # 12V battery, as reported (``voltage`` looks like a level in percent and
     # ``residual`` like the voltage, but this is not confirmed)
@@ -233,6 +251,7 @@ def parse_location(p: Any) -> Location | None:
         latitude=get_float(coords, 1),
         altitude=get_float(coords, 2),
         fix_status=get_str(p, "properties", "fixStatus"),
+        acquisition_type=get_str(p, "properties", "type"),
     )
 
 
@@ -258,6 +277,9 @@ def apply_telemetry(v: Vehicle, t: dict[str, Any]) -> None:
     v.ignition_on = v.ignition in IGNITION_ON if v.ignition else None
     v.moving = get_bool(veh, "kinetic", "moving")
     v.speed = get_float(veh, "kinetic", "speed")
+    v.acceleration = get_float(veh, "kinetic", "acceleration")
+    v.powertrain_status = get_str(veh, "powerTrain", "gmpStatus")
+    v.wiping_blades = get_bool(veh, "wipingBlades", "active")
     v.odometer = get_float(veh, "odometer", "mileage")
     v.days_to_service = get_int(veh, "maintenance", "daysBeforeMaintenance")
     v.distance_to_service = get_float(veh, "maintenance", "mileageBeforeMaintenance")
@@ -283,9 +305,16 @@ def apply_telemetry(v: Vehicle, t: dict[str, Any]) -> None:
     v.charging_remaining_time = get_str(charging, "remainingTime")
     v.charge_limit = get_str(charging, "settings", "chargeLimit")
     v.charge_preference_rate = get_str(charging, "settings", "chargePreferenceRate")
+    v.charging_speed = get_int(charging, "chargingSpeed")
+    v.charging_settings_mode = get_str(charging, "settings", "chargingMode")
+    v.charging_settings_speed = get_int(charging, "settings", "chargingSpeed")
+    v.charging_schedule_enabled = get_bool(charging, "schedule", "unitary", "enabled")
+    v.charging_schedule_start = get_str(charging, "schedule", "unitary", "start")
     battery = _get(ev, "extension", "electric", "battery")
     v.battery_health = get_int(battery, "health", "capacity")
+    v.battery_resistance = get_int(battery, "health", "resistance")
     v.battery_temperature = get_float(battery, "temperature", "average")
+    v.battery_residual_energy = get_float(battery, "load", "residual")
 
     v.aux_battery_voltage = get_float(veh, "battery", "voltage")
     v.aux_battery_residual = get_float(veh, "battery", "residual")

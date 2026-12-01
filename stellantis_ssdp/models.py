@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -42,9 +43,13 @@ def get_float(d: Any, *keys: str | int) -> float | None:
         return None
 
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
+        # An integer of hundreds of digits is valid JSON
         return None
+
+    # NaN and the infinities are not values of a vehicle
+    return f if math.isfinite(f) else None
 
 
 def get_int(d: Any, *keys: str | int) -> int | None:
@@ -82,9 +87,13 @@ def get_timestamp(d: Any, *keys: str | int) -> datetime | None:
         return None
 
     try:
-        return datetime.fromisoformat(v.replace("Z", "+00:00"))
+        t = datetime.fromisoformat(v.replace("Z", "+00:00"))
     except ValueError:
         return None
+
+    # The API gives UTC times. One without a zone is read as such: a naive
+    # datetime cannot be compared with the others
+    return t if t.tzinfo is not None else t.replace(tzinfo=UTC)
 
 
 def _to_jsonable(v: Any) -> Any:

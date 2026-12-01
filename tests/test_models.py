@@ -174,6 +174,40 @@ def test_telemetry_garbage() -> None:
     assert v.openings == {}
 
 
+def test_numbers_have_to_be_finite() -> None:
+    v = Vehicle(vin=VIN)
+
+    apply_telemetry(
+        v,
+        {
+            "vehicle": {
+                "energies": [
+                    {"type": "Fuel", "autonomy": float("inf"), "level": "NaN"}
+                ],
+                "maintenance": {"daysBeforeMaintenance": "nan"},
+                "odometer": {"mileage": "-Infinity"},
+            }
+        },
+    )
+
+    assert v.range_fuel is None
+    assert v.fuel_level is None
+    assert v.days_to_service is None
+    assert v.odometer is None
+
+    # Read whole from the JSON, too large for a float
+    apply_telemetry(v, {"vehicle": {"odometer": {"mileage": 10**400}}})
+    assert v.odometer is None
+
+
+def test_timestamp_without_zone_is_utc() -> None:
+    v = Vehicle(vin=VIN)
+
+    apply_telemetry(v, {"updatedAt": "2026-11-26T21:16:59"})
+
+    assert v.timestamp == datetime(2026, 11, 26, 21, 16, 59, tzinfo=UTC)
+
+
 def test_serialization() -> None:
     v = Vehicle(vin=VIN)
     apply_telemetry(v, load_fixture("telemetry_phev.json"))

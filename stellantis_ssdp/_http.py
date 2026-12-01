@@ -42,7 +42,20 @@ async def send_full(
         async with session.request(method, url, timeout=timeout, **kwargs) as resp:
             return resp.status, await resp.text(), resp.headers
     except (aiohttp.ClientError, TimeoutError) as err:
-        raise SSDPConnectionError(f"{method} {url}: {err!r}") from err
+        # Only the address, the class and the system error: the text of
+        # aiohttp's errors can hold the query (one-time codes, login tokens)
+        # and the request headers (access tokens), and this text is logged
+        reason = type(err).__name__
+        # The text of a failed connection is the one of the system, the
+        # resolver or TLS. Others can be aiohttp's, with the URL
+        if isinstance(err, aiohttp.ClientConnectorError) and err.strerror:
+            reason += f": {err.strerror}"
+
+    # Raised out of the except clause, so the original error is neither its
+    # cause nor its context. The address is cut without parsing, as it may
+    # not be valid, and a query can follow a fragment
+    where = str(url).partition("#")[0].partition("?")[0]
+    raise SSDPConnectionError(f"{method} {where}: {reason}")
 
 
 async def send(

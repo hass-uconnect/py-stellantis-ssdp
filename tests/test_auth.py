@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
@@ -156,6 +157,34 @@ async def test_refresh_keeps_missing_tokens(http: MockSession) -> None:
     assert new.id_token == old.id_token
     form = parse_qs(http.calls[0].body.decode())  # type: ignore[union-attr]
     assert form == {"grant_type": ["refresh_token"], "refresh_token": ["CVS-REFRESH"]}
+
+
+@pytest.mark.parametrize("status", [403, 408, 429])
+async def test_refresh_refused_for_another_reason(
+    http: MockSession, status: int
+) -> None:
+    # Not what the server answers to a refresh token it no longer accepts
+    http.post(TOKEN_URL, status=status, body="slow down")
+
+    with pytest.raises(APIError) as err:
+        await auth.refresh(http, BRAND, make_token(), TIMEOUT)  # type: ignore[arg-type]
+
+    assert not isinstance(err.value, AuthenticationError)
+    assert err.value.status == status
+
+
+@pytest.mark.parametrize(
+    "payload", [{"expires_in": 3599}, {"access_token": "", "expires_in": 3599}]
+)
+async def test_refresh_answer_without_token(
+    http: MockSession, payload: dict[str, Any]
+) -> None:
+    http.post(TOKEN_URL, payload=payload)
+
+    with pytest.raises(APIError, match="without an access token") as err:
+        await auth.refresh(http, BRAND, make_token(), TIMEOUT)  # type: ignore[arg-type]
+
+    assert not isinstance(err.value, AuthenticationError)
 
 
 async def test_refresh_server_error(http: MockSession) -> None:

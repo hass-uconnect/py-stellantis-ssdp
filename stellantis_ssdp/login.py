@@ -58,6 +58,9 @@ AM_HEADERS = {
     "X-Requested-With": "XMLHttpRequest",
 }
 
+# Gigya reports the limit on its API with this code: no word on the account
+GIGYA_RATE_LIMIT = 403048
+
 # Gigya error codes with a clearer message
 GIGYA_ERRORS = {
     403042: "invalid email or password",
@@ -258,7 +261,7 @@ class _Login:
                 return url, 0, visited
 
             if not self._allowed(u, hosts):
-                raise AuthenticationError(f"login: unexpected redirect to {u.host}")
+                raise APIError(f"login: unexpected redirect to {u.host}")
 
             status, _, headers = await self.request("GET", url)
             visited.append(u)
@@ -269,16 +272,16 @@ class _Login:
                 continue
 
             if status >= 400:
-                raise AuthenticationError(f"login: {u.host}{u.path}: HTTP {status}")
+                raise APIError(f"login: {u.host}{u.path}: HTTP {status}")
 
             return url, status, visited
 
-        raise AuthenticationError("login: too many redirects")
+        raise APIError("login: too many redirects")
 
     def _json(self, text: str, step: str) -> dict[str, Any]:
         r = parse_json(text)
         if not isinstance(r, dict):
-            raise AuthenticationError(f"login: {step}: unexpected response")
+            raise APIError(f"login: {step}: unexpected response")
         return r
 
     def _gigya(self, text: str, step: str) -> dict[str, Any]:
@@ -290,7 +293,18 @@ class _Login:
                 reason = str(r.get("errorMessage") or "failed")
                 if r.get("errorDetails"):
                     reason += f": {r['errorDetails']}"
-            raise AuthenticationError(f"login: {step}: {reason} ({code})")
+            message = f"login: {step}: {reason} ({code})"
+            # Only what Gigya answers to the email and password is about the
+            # account. Its server errors (5xxxxx), its rate limit and the
+            # errors of the other steps would not go away with another password
+            if (
+                step == "accounts.login"
+                and isinstance(code, int)
+                and code != GIGYA_RATE_LIMIT
+                and not 500000 <= code < 600000
+            ):
+                raise AuthenticationError(message)
+            raise APIError(message)
         return r
 
     async def run(self, email: str, password: str, locale: str | None) -> Token:
@@ -303,7 +317,7 @@ class _Login:
             (u.query.get("goto") for u in visited if u.path == "/am/UI/Login"), None
         )
         if not goto:
-            raise AuthenticationError("login: no redirect to the ForgeRock login")
+            raise APIError("login: no redirect to the ForgeRock login")
 
         # 2. Start the AM auth tree
         status, text, _ = await self.request(
@@ -330,9 +344,7 @@ class _Login:
             or not isinstance(auth_id, str)
             or not isinstance(redirect, str)
         ):
-            raise AuthenticationError(
-                f"login: authenticate: unexpected response ({status})"
-            )
+            raise APIError(f"login: authenticate: unexpected response ({status})")
 
         # 3. The Central Login Page
         await self.follow(redirect, ("clp",))
@@ -355,7 +367,7 @@ class _Login:
             (u.query["client_id"] for u in visited if "context" in u.query), None
         )
         if not context or not client_id:
-            raise AuthenticationError("login: no Gigya login context")
+            raise APIError("login: no Gigya login context")
 
         # 5. Validate the context
         _, text, _ = await self.request(
@@ -387,7 +399,7 @@ class _Login:
         )
         ids = self._gigya(text, "getIDs")
         if not all(isinstance(ids.get(k), str) for k in ("gmid", "ucid", "gmidTicket")):
-            raise AuthenticationError("login: getIDs: no device identifiers")
+            raise APIError("login: getIDs: no device identifiers")
 
         # 7. Email and password
         _, text, _ = await self.request(
@@ -407,7 +419,7 @@ class _Login:
         r = self._gigya(text, "accounts.login")
         login_token = (r.get("sessionInfo") or {}).get("login_token")
         if not isinstance(login_token, str):
-            raise AuthenticationError("login: accounts.login: no login token")
+            raise APIError("login: accounts.login: no login token")
 
         # 8. Back to AM
         status, _, headers = await self.request(
@@ -422,23 +434,25 @@ class _Login:
         )
         location = headers.get("Location")
         if status != 302 or not location:
-            raise AuthenticationError(f"login: authorize/continue: HTTP {status}")
+            raise APIError(f"login: authorize/continue: HTTP {status}")
 
         # 9. AM's OAuth2 module ends on its login UI with the callback parameters
         final, _, _ = await self.follow(location, idp)
         if URL(final).scheme != self.scheme:
             final = await self._resume(URL(final), auth_id, goto)
 
-        # 13. Exchange the code
-        return await auth.exchange_code(
-            self.session, self.brand, final, request, self.timeout
-        )
+        # 13. Exchange the code. The password was accepted, another one would
+        # not change what fails now
+        try:
+            return await auth.exchange_code(
+                self.session, self.brand, final, request, self.timeout
+            )
+        except AuthenticationError as err:
+            raise APIError(f"login: {err}") from err
 
     async def _resume(self, page: URL, auth_id: str, goto: str) -> str:
         if page.path.rstrip("/") != "/am" or not page.query:
-            raise AuthenticationError(
-                f"login: unexpected page after the Gigya login: {page.path}"
-            )
+            raise APIError(f"login: unexpected page after the Gigya login: {page.path}")
 
         callback = dict(page.query)
         await self.follow(
@@ -458,7 +472,7 @@ class _Login:
         token_id = r.get("tokenId") if isinstance(r, dict) else None
         if status != 200 or not isinstance(token_id, str):
             message = r.get("message") if isinstance(r, dict) else None
-            raise AuthenticationError(
+            raise APIError(
                 f"login: ForgeRock rejected the login ({status}"
                 + (f": {message}" if message else "")
                 + ")"
@@ -481,7 +495,7 @@ class _Login:
         # 12. The original authorization now redirects with the code
         final, status, _ = await self.follow(goto, (self.idp_host,))
         if URL(final).scheme != self.scheme:
-            raise AuthenticationError(
+            raise APIError(
                 f"login: no authorization code (stopped at {URL(final).path}, {status})"
             )
 
@@ -503,8 +517,10 @@ async def password_login(
     recommended. A session passed in should not have a cookie jar either (use
     ``aiohttp.DummyCookieJar``): the login manages its own cookies.
 
-    Raises :class:`AuthenticationError` if the login fails (wrong credentials,
-    locked account, unexpected response).
+    Raises :class:`AuthenticationError` if the login site refuses the email
+    and password (wrong credentials, locked account...), and :class:`APIError`
+    if the login does not go as expected for another reason: a server error, a
+    rate limit, a page that changed. Another password does not help then.
     """
 
     if not email or not password:

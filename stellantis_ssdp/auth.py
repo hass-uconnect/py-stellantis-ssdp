@@ -101,7 +101,8 @@ class Token:
         """Creates a token from a token endpoint response. The refresh and ID
         tokens of ``previous`` are kept if the response has none."""
 
-        if not isinstance(r, dict) or not isinstance(r.get("access_token"), str):
+        access = r.get("access_token") if isinstance(r, dict) else None
+        if not isinstance(access, str) or not access:
             raise AuthenticationError("token response without an access token")
 
         try:
@@ -117,7 +118,7 @@ class Token:
         id_token = r.get("id_token")
 
         return cls(
-            access_token=r["access_token"],
+            access_token=access,
             expires_at=(now or datetime.now(UTC)) + timedelta(seconds=expires_in),
             refresh_token=refresh
             if isinstance(refresh, str)
@@ -271,7 +272,9 @@ async def _token_request(
     r = parse_json(text)
     _LOGGER.debug("%s %s: HTTP %s", data["grant_type"], url, status)
 
-    if 400 <= status < 500:
+    # The answers to a grant that is not valid (anymore). Others, like a
+    # rate limit, say nothing about it
+    if status in (400, 401):
         error = r.get("error") if isinstance(r, dict) else None
         desc = r.get("error_description") if isinstance(r, dict) else None
         raise AuthenticationError(
@@ -283,7 +286,11 @@ async def _token_request(
     if status != 200:
         raise APIError(f"{data['grant_type']}: HTTP {status}", status=status, url=url)
 
-    return Token.from_response(r, previous)
+    # The grant was accepted, an answer without a token is no refusal
+    try:
+        return Token.from_response(r, previous)
+    except AuthenticationError as err:
+        raise APIError(f"{data['grant_type']}: {err}", status=status, url=url) from err
 
 
 async def exchange_code(

@@ -193,6 +193,23 @@ def test_token_expiry() -> None:
     assert not make_token(expires_in=3600).expires_soon()
 
 
+@pytest.mark.parametrize(
+    "expires_in", ["NaN", "Infinity", -60, pytest.param(10**400, id="long")]
+)
+def test_token_lifetime_not_a_lifetime(expires_in: object) -> None:
+    # Taken as expired, like a lifetime that is not a number
+    token = Token.from_response({"access_token": "AT", "expires_in": expires_in})
+
+    assert token.expires_soon()
+
+
+def test_token_lifetime_too_long() -> None:
+    now = datetime.now(UTC)
+    token = Token.from_response({"access_token": "AT", "expires_in": 1e12}, now=now)
+
+    assert token.expires_at == now + timedelta(seconds=auth.MAX_TOKEN_LIFETIME)
+
+
 def test_user_id() -> None:
     assert make_token(id_token=make_jwt({"sub": "abc"})).user_id == "abc"
     assert make_token(id_token=None).user_id is None

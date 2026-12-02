@@ -16,6 +16,7 @@ import binascii
 import hashlib
 import json
 import logging
+import math
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -29,6 +30,10 @@ from .brands import Brand
 from .exceptions import APIError, AuthenticationError
 
 _LOGGER = logging.getLogger(__name__)
+
+# Longer token lifetimes are cut to this, which keeps the expiry date in
+# range. A token refused before then is renewed on the HTTP 401
+MAX_TOKEN_LIFETIME = 366 * 24 * 3600
 
 # Tokens are renewed this long before they expire
 REFRESH_MARGIN = timedelta(minutes=2)
@@ -101,8 +106,12 @@ class Token:
 
         try:
             expires_in = float(r.get("expires_in", 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             expires_in = 0
+        # NaN, the infinities and huge values made the expiry date raise
+        if not math.isfinite(expires_in) or expires_in < 0:
+            expires_in = 0
+        expires_in = min(expires_in, MAX_TOKEN_LIFETIME)
 
         refresh = r.get("refresh_token")
         id_token = r.get("id_token")

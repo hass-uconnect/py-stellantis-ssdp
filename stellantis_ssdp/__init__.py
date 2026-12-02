@@ -27,7 +27,7 @@ from .login import password_login
 from .models import Location, Vehicle
 from .remote import COMMANDS, RemoteAction, RemoteCommand
 
-__version__ = "0.3.3"
+__version__ = "0.3.5"
 
 __all__ = [
     "API",

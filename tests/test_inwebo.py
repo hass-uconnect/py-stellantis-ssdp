@@ -347,6 +347,7 @@ class FakeSession:
 
     def request(self, method: str, url: URL, **kwargs: Any) -> _Response:
         assert method == "GET"
+        assert kwargs["allow_redirects"] is False
         return _Response(self.handler(url))
 
 
@@ -467,3 +468,48 @@ async def test_server_override() -> None:
         await st.generate_otp(PIN)
 
     assert seen[0].host == "other.example"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "http://other.example",
+        "https://other.example:bad",
+        "https://other.example/?x=1",
+        "https://other.example/#",
+        "https://other..example",
+        f"https://{'a' * 64}.example",
+        None,
+    ],
+)
+async def test_unusable_server_override(address: str | None) -> None:
+    server = FakeServer()
+    server.fail = "NOK:TIMEOUT"
+    seen: list[URL] = []
+
+    def handler(url: URL) -> str:
+        seen.append(url)
+        return server.handle(url)
+
+    st = SoftToken(
+        FakeSession(handler),  # type: ignore[arg-type]
+        activated_state(server=address),
+        url="https://otp.example",
+        mac_id=MAC_ID,
+        timeout=aiohttp.ClientTimeout(total=5),
+    )
+
+    with pytest.raises(RemoteAuthenticationError):
+        await st.generate_otp(PIN)
+
+    assert (seen[0].scheme, seen[0].host) == ("https", "otp.example")
+
+
+def test_server_override_from_a_response() -> None:
+    state = SoftTokenState()
+
+    inwebo._synchro(state, {"server": ["http://other.example"]}, "00" * 16)
+    assert state.server == ""
+
+    inwebo._synchro(state, {"server": ["https://other.example"]}, "00" * 16)
+    assert state.server == "https://other.example"

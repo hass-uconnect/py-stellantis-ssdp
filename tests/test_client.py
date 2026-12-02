@@ -12,7 +12,15 @@ from stellantis_ssdp.exceptions import (
     SSDPConnectionError,
 )
 
-from .conftest import BRAND, CHANNEL, VIN, load_fixture, make_token, ssdp_url
+from .conftest import (
+    BRAND,
+    CHANNEL,
+    TOKEN_URL,
+    VIN,
+    load_fixture,
+    make_token,
+    ssdp_url,
+)
 from .mock_http import MockSession
 
 TELEMETRY = ssdp_url(f"/accounts/vehicles/{VIN}/telemetries/latest")
@@ -135,6 +143,23 @@ async def test_command_refreshes_channel(client: Client, http: MockSession) -> N
 
     assert await client.command(VIN, remote.horn()) == "RA1"
     assert http.calls[-1].json["label"] == f"remote_horn_{CHANNEL}_{VIN}"
+
+
+async def test_command_token_error_is_no_stale_channel(
+    client: Client, http: MockSession, state: State
+) -> None:
+    # A 404 on the way to the command, of the account token renewal
+    client._channels[VIN] = CHANNEL
+    state.token = make_token(expires_in=0)
+    state.remote_token = make_token("RCZ", expires_in=0, id_token=None, refresh="R")
+    http.post(TOKEN_URL, status=404, body="not found", repeat=True)
+
+    with pytest.raises(APIError) as err:
+        await client.command(VIN, remote.horn())
+
+    assert err.value.status == 404
+    assert len(http.calls_to("POST", TOKEN_URL)) == 1
+    assert http.calls_to("GET", CHANNELS) == []
 
 
 async def test_command_other_errors_raise(client: Client, http: MockSession) -> None:

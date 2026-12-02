@@ -12,7 +12,7 @@ from typing import Self
 import aiohttp
 
 from ._http import JSON
-from .api import API, State
+from .api import API, REMOTES_PATH, State
 from .brands import Brand
 from .exceptions import APIError, CommandError, CommandTimeoutError
 from .login import password_login
@@ -181,7 +181,11 @@ class Client:
         try:
             r = await self.api.send_remote(vin, channel, cmd.body(vin, channel))
         except APIError as err:
-            if err.status not in (400, 404):
+            # Only the command refused, not a request on the way such as a
+            # token renewal
+            path = REMOTES_PATH.format(vin=vin, channel=channel)
+            from_command = err.url == self.api.brand.ssdp_url + path
+            if err.status not in (400, 404) or not from_command:
                 raise
             # The channel may have been replaced
             new = await self._channel(vin, refresh=True)

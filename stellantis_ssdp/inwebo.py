@@ -318,12 +318,32 @@ def _int(r: dict[str, list[str]], key: str) -> int:
         return 0
 
 
+def _usable_server(url: object) -> bool:
+    """Whether a server address received in a response can be used. The
+    requests sent to it carry the same data as those to the configured server,
+    so it has to be reached over HTTPS as well."""
+
+    # A saved state can hold anything
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return False
+    # The paths and queries of the requests are added to it
+    if "?" in url or "#" in url:
+        return False
+    try:
+        host = URL(url).host
+        # As the request encodes it: an empty or too long label raises
+        # UnicodeError (a ValueError) there
+        return host is not None and bool(host.encode("idna"))
+    except ValueError:
+        return False
+
+
 def _synchro(state: SoftTokenState, r: dict[str, list[str]], kma: str) -> None:
     """Applies the synchronization data of a response to the state"""
 
     if v := _first(r, "id"):
         state.id = v
-    if v := _first(r, "server"):
+    if (v := _first(r, "server")) and _usable_server(v):
         state.server = v
     if v := _first(r, "K0"):
         state.k0 = aes_decrypt_hex128(v, kma)
@@ -366,14 +386,19 @@ class SoftToken:
     async def _call(
         self, action: str, mode: str, params: list[tuple[str, str | int]]
     ) -> dict[str, list[str]]:
-        base = self.state.server or self._url
+        # A saved state may hold an address taken before it was checked
+        server = self.state.server
+        base = server if _usable_server(server) else self._url
         query = "&".join(
             f"{k}={urlencode_value(v)}"
             for k, v in [("action", action), ("mode", mode), *params]
         )
         url = URL(f"{base}{WEB_SERVICE_PATH}?{query}", encoded=True)
 
-        status, text = await send(self._session, "GET", url, self._timeout)
+        # A redirect could send the codes and proofs to a plain HTTP address
+        status, text = await send(
+            self._session, "GET", url, self._timeout, allow_redirects=False
+        )
         _LOGGER.debug("inWebo %s/%s: HTTP %s", action, mode, status)
 
         if status != 200:

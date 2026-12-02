@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+- `SSDPConnectionError` only holds the request URL without its query or
+  fragment and the class of the error, with the system, resolver or TLS error
+  when the connection failed, and no longer chains that error. The query
+  carried the activation code and the proofs of the soft token requests, and
+  the login token of the login, and some aiohttp errors the URL or the
+  request headers with the access token, into the logs of the applications.
+- Telemetry numbers sent as `NaN`, infinite or too large for a float are read
+  as missing, they made `Client.refresh()` fail with a `ValueError` or
+  `OverflowError`. A timestamp without a time zone is read as UTC.
+- The soft token only follows a server address sent by the server if it is
+  a valid `https://` one without a query or fragment, and no redirects. Any
+  address was taken, and kept in the state, and a redirect to a plain HTTP
+  address was followed.
+- A token lifetime (`expires_in`) of `NaN` or infinite is read as expired,
+  like one that is not a number, and one over a year is cut to a year: they
+  made token renewals fail with a `ValueError` or `OverflowError`. A negative
+  one still counts as expired.
+- The password login and token renewals no longer raise `AuthenticationError`
+  for what another password would not fix: only what the login site answers to
+  the email and password, and HTTP 400 or 401 of the token endpoint to a
+  renewal, still do. A rate limit (also Gigya's), a server error reported by
+  Gigya, an unexpected redirect or page, a failed code exchange after the
+  password was accepted and a token answer without a token, or with an empty
+  one, raise `APIError`, like HTTP 5xx already did: they do not go away with
+  another password. Before, a token renewal answered with HTTP 429 started a
+  password login, and applications took its failure for a wrong password
+  (hass-uconnect stops polling and asks to re-authenticate). Likewise, a rate
+  limit of the remote token endpoint, or an answer of it without a token, no
+  longer raises `RemoteAuthenticationError`, which dropped the remote refresh
+  token and used a one-time password. `Client.command()` only takes an HTTP
+  400 or 404 of the command itself for a replaced channel, not one of a
+  request on the way, such as a token renewal.
+
 ## 0.3.3
 
 - More telemetry in `Vehicle`: `acceleration`, `powertrain_status`,

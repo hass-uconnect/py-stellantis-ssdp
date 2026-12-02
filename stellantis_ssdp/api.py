@@ -51,6 +51,8 @@ TRUSTED_PHONE_CHECK_PATH = "/applications/cvs/v4/mobile/trustedPhoneNumber/check
 
 # Label of the remote channel of a vehicle
 REMOTE_CHANNEL_LABEL = "pims_channel_SSDP_{vin}"
+# Remote commands sent on a channel
+REMOTES_PATH = "/accounts/vehicles/{vin}/channels/{channel}/remotes"
 
 
 @dataclass
@@ -453,7 +455,7 @@ class API:
 
         return await self._request_json(
             "POST",
-            f"/accounts/vehicles/{vin}/channels/{channel_id}/remotes",
+            REMOTES_PATH.format(vin=vin, channel=channel_id),
             token_type="rcz",
             body=body,
         )
@@ -466,7 +468,7 @@ class API:
 
         return await self._request_json(
             "GET",
-            f"/accounts/vehicles/{vin}/channels/{channel_id}/remotes/{remote_action_id}",
+            f"{REMOTES_PATH.format(vin=vin, channel=channel_id)}/{remote_action_id}",
             token_type="rcz",
             headers={"Accept": "application/hal+json"},
         )
@@ -526,19 +528,31 @@ class API:
             await self._remote_token_with_otp(pin)
 
     async def _remote_token_request(self, body: JSON) -> Token:
+        url = f"{self.brand.psa_api_url}{REMOTE_TOKEN_PATH}"
         try:
             r = await self.psa_request("POST", REMOTE_TOKEN_PATH, body=body)
         except APIError as err:
-            if err.status is not None and 400 <= err.status < 500:
+            # Only what the remote token endpoint answers to the grant. Its
+            # rate limit, or a failed renewal of the account token, say
+            # nothing about the soft token. Its other 4xx stay refusals,
+            # unlike at the account token endpoint: what it answers to a
+            # dead refresh token or a wrong one-time password is not known
+            if (
+                err.url == url
+                and err.status is not None
+                and 400 <= err.status < 500
+                and err.status != 429
+            ):
                 raise RemoteAuthenticationError(
                     f"remote token request rejected: HTTP {err.status}: {err.body}"
                 ) from err
             raise
 
+        # The grant was accepted, an answer without a token is no refusal
         try:
             return Token.from_response(r, self.state.remote_token)
         except AuthenticationError as err:
-            raise RemoteAuthenticationError(str(err)) from err
+            raise APIError(f"remote token: {err}", url=url) from err
 
     async def _remote_token_with_otp(self, pin: str) -> Token:
         st = self._soft_token(self.state.soft_token)

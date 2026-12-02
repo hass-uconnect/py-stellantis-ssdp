@@ -342,24 +342,44 @@ async def test_other_gigya_error(http: MockSession) -> None:
         await login(http)
 
 
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        # The limit on the use of the API, and a server error: nothing a new
+        # password would change
+        (403048, "API rate limit exceeded"),
+        (500001, "General Server Error"),
+    ],
+)
+async def test_gigya_error_not_about_the_account(
+    http: MockSession, code: int, message: str
+) -> None:
+    mock_flow(http, login={"payload": {"errorCode": code, "errorMessage": message}})
+
+    with pytest.raises(APIError, match=message) as err:
+        await login(http)
+
+    assert not isinstance(err.value, AuthenticationError)
+
+
 async def test_context_error(http: MockSession) -> None:
     mock_flow(http, context={"payload": {"errorCode": 400006, "errorMessage": "bad"}})
 
-    with pytest.raises(AuthenticationError, match="contextData"):
+    with pytest.raises(APIError, match="contextData"):
         await login(http)
 
 
 async def test_continue_not_redirected(http: MockSession) -> None:
     mock_flow(http, **{"continue": {"status": 200, "body": "<html/>"}})
 
-    with pytest.raises(AuthenticationError, match="authorize/continue: HTTP 200"):
+    with pytest.raises(APIError, match="authorize/continue: HTTP 200"):
         await login(http)
 
 
 async def test_foreign_redirect(http: MockSession) -> None:
     mock_flow(http, **{"continue": redirect("https://evil.example/steal")})
 
-    with pytest.raises(AuthenticationError, match="unexpected redirect"):
+    with pytest.raises(APIError, match="unexpected redirect"):
         await login(http)
 
     assert all(c.url.host != "evil.example" for c in http.calls)
@@ -368,7 +388,7 @@ async def test_foreign_redirect(http: MockSession) -> None:
 async def test_too_many_redirects(http: MockSession) -> None:
     http.add("GET", f"{IDP}/am/oauth2/authorize", repeat=True, **redirect(AUTHORIZE))
 
-    with pytest.raises(AuthenticationError, match="too many redirects"):
+    with pytest.raises(APIError, match="too many redirects"):
         await login(http)
 
 
@@ -378,8 +398,20 @@ async def test_resume_rejected(http: MockSession) -> None:
         resume={"status": 401, "payload": {"code": 401, "message": "Login failure"}},
     )
 
-    with pytest.raises(AuthenticationError, match="401: Login failure"):
+    with pytest.raises(APIError, match="401: Login failure"):
         await login(http)
+
+
+@pytest.mark.parametrize("step", ["xui", "authenticate", "continue", "resume"])
+async def test_page_error_has_no_status(http: MockSession, step: str) -> None:
+    # It would be taken for the answer of the request that started the login,
+    # e.g. a 404 for a stale channel by Client.command()
+    mock_flow(http, **{step: {"status": 404, "payload": {"code": 404}}})
+
+    with pytest.raises(APIError, match="404") as err:
+        await login(http)
+
+    assert err.value.status is None
 
 
 async def test_state_mismatch(http: MockSession) -> None:
@@ -387,14 +419,26 @@ async def test_state_mismatch(http: MockSession) -> None:
         http, authorize2=redirect("sp4je://oauth2redirect/?code=CODE&state=OTHER")
     )
 
-    with pytest.raises(AuthenticationError, match="state mismatch"):
+    with pytest.raises(APIError, match="state mismatch") as err:
         await login(http)
+
+    assert not isinstance(err.value, AuthenticationError)
+
+
+async def test_code_rejected(http: MockSession) -> None:
+    # After the password was accepted
+    mock_flow(http, token={"status": 400, "payload": {"error": "invalid_grant"}})
+
+    with pytest.raises(APIError, match="invalid_grant") as err:
+        await login(http)
+
+    assert not isinstance(err.value, AuthenticationError)
 
 
 async def test_no_code(http: MockSession) -> None:
     mock_flow(http, authorize2={"body": "<html>login</html>"})
 
-    with pytest.raises(AuthenticationError, match="no authorization code"):
+    with pytest.raises(APIError, match="no authorization code"):
         await login(http)
 
 

@@ -324,6 +324,45 @@ async def test_rejected_refresh_falls_back_to_otp(
     assert http.calls[1].json == {"grant_type": "password", "password": "otp"}
 
 
+@pytest.mark.parametrize(
+    ("url", "answer"),
+    [
+        (TOKEN_URL, {"status": 429, "body": "slow down"}),
+        (REMOTE_TOKEN_URL, {"status": 429, "body": "slow down"}),
+        (REMOTE_TOKEN_URL, {"payload": {"expires_in": 3599}}),
+        (REMOTE_TOKEN_URL, {"payload": {"access_token": "", "expires_in": 3599}}),
+    ],
+)
+async def test_remote_refresh_not_refused_keeps_the_token(
+    api: API,
+    http: MockSession,
+    state: State,
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    answer: dict[str, Any],
+) -> None:
+    state.soft_token = enrolled_soft_token()
+    remote = make_token("OLD", expires_in=0, id_token=None, refresh="R")
+    state.remote_token = remote
+    if url == TOKEN_URL:
+        state.token = make_token(expires_in=0)
+    otps: list[str] = []
+
+    async def generate_otp(self: SoftToken, pin: str) -> str:
+        otps.append(pin)
+        return "otp"
+
+    monkeypatch.setattr(SoftToken, "generate_otp", generate_otp)
+    http.post(url, **answer)
+
+    with pytest.raises(APIError) as err:
+        await api.send_remote(VIN, CHANNEL, BODY)
+
+    assert not isinstance(err.value, AuthenticationError)
+    assert state.remote_token is remote
+    assert otps == []
+
+
 async def test_remote_not_enrolled(api: API, http: MockSession) -> None:
     with pytest.raises(RemoteAuthenticationError, match="not set up"):
         await api.send_remote(VIN, CHANNEL, BODY)
@@ -435,6 +474,33 @@ async def test_rejected_refresh_logs_in_again(
     assert saved[-1]["token"]["access_token"] == "RELOGGED"
     # The remote-command setup is kept
     assert state.enrolled
+
+
+async def test_rate_limited_refresh_does_not_log_in_again(
+    http: MockSession, state: State, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state.token = make_token(expires_in=0)
+    logins: list[str] = []
+
+    async def password_login(brand: Any, email: str, password: str, **kw: Any) -> Any:
+        logins.append(email)
+        return make_token("RELOGGED")
+
+    monkeypatch.setattr("stellantis_ssdp.api.password_login", password_login)
+    http.post(TOKEN_URL, status=429, body="slow down")
+
+    async with API(
+        BRAND,
+        state,
+        session=http,  # type: ignore[arg-type]
+        email="me@example.com",
+        password="secret",
+    ) as api:
+        with pytest.raises(APIError) as err:
+            await api.list_vehicles()
+
+    assert not isinstance(err.value, AuthenticationError)
+    assert logins == []
 
 
 async def test_rejected_refresh_without_credentials(

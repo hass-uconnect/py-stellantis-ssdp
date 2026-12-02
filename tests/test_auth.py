@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
@@ -158,6 +159,34 @@ async def test_refresh_keeps_missing_tokens(http: MockSession) -> None:
     assert form == {"grant_type": ["refresh_token"], "refresh_token": ["CVS-REFRESH"]}
 
 
+@pytest.mark.parametrize("status", [403, 408, 429])
+async def test_refresh_refused_for_another_reason(
+    http: MockSession, status: int
+) -> None:
+    # Not what the server answers to a refresh token it no longer accepts
+    http.post(TOKEN_URL, status=status, body="slow down")
+
+    with pytest.raises(APIError) as err:
+        await auth.refresh(http, BRAND, make_token(), TIMEOUT)  # type: ignore[arg-type]
+
+    assert not isinstance(err.value, AuthenticationError)
+    assert err.value.status == status
+
+
+@pytest.mark.parametrize(
+    "payload", [{"expires_in": 3599}, {"access_token": "", "expires_in": 3599}]
+)
+async def test_refresh_answer_without_token(
+    http: MockSession, payload: dict[str, Any]
+) -> None:
+    http.post(TOKEN_URL, payload=payload)
+
+    with pytest.raises(APIError, match="without an access token") as err:
+        await auth.refresh(http, BRAND, make_token(), TIMEOUT)  # type: ignore[arg-type]
+
+    assert not isinstance(err.value, AuthenticationError)
+
+
 async def test_refresh_server_error(http: MockSession) -> None:
     http.post(TOKEN_URL, status=503, body="unavailable")
 
@@ -191,6 +220,23 @@ def test_token_serialization() -> None:
 def test_token_expiry() -> None:
     assert make_token(expires_in=60).expires_soon()
     assert not make_token(expires_in=3600).expires_soon()
+
+
+@pytest.mark.parametrize(
+    "expires_in", ["NaN", "Infinity", -60, pytest.param(10**400, id="long")]
+)
+def test_token_lifetime_not_a_lifetime(expires_in: object) -> None:
+    # Taken as expired, like a lifetime that is not a number
+    token = Token.from_response({"access_token": "AT", "expires_in": expires_in})
+
+    assert token.expires_soon()
+
+
+def test_token_lifetime_too_long() -> None:
+    now = datetime.now(UTC)
+    token = Token.from_response({"access_token": "AT", "expires_in": 1e12}, now=now)
+
+    assert token.expires_at == now + timedelta(seconds=auth.MAX_TOKEN_LIFETIME)
 
 
 def test_user_id() -> None:
